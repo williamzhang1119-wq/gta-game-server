@@ -1,0 +1,542 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Grand Theft Claude — Multiplayer</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { height: 100%; background: #000; overflow: hidden;
+    font-family: 'Segoe UI', Arial, sans-serif; color: #fff; user-select: none; }
+  #game { display: block; background: #2a2d34; touch-action: none; cursor: crosshair; }
+
+  /* HUD */
+  #hud { position: fixed; top: 14px; left: 14px; pointer-events: none; z-index: 10;
+    text-shadow: 0 1px 3px rgba(0,0,0,.9); }
+  .bar { width: 190px; height: 14px; background: rgba(0,0,0,.5); border: 2px solid #000;
+    border-radius: 7px; overflow: hidden; margin-bottom: 5px; }
+  .bar>div { height: 100%; transition: width .15s; }
+  #hpFill { background: linear-gradient(90deg,#2ecc71,#27ae60); }
+  #arFill { background: linear-gradient(90deg,#3498db,#2980b9); }
+  #stars { color: #ffd23f; font-size: 22px; letter-spacing: 2px; min-height: 26px; }
+  #cash { color: #6bff8f; font-weight: bold; font-size: 20px; }
+  #lvl { color: #888; font-size: 13px; margin-top: 4px; }
+
+  #speedo { position: fixed; bottom: 16px; right: 170px; text-align: center;
+    pointer-events: none; text-shadow: 0 1px 3px #000; z-index: 10; }
+  #speedo .v { font-size: 34px; font-weight: bold; color: #fff; }
+  #speedo .u { font-size: 12px; color: #aaa; }
+
+  #mini { position: fixed; bottom: 14px; right: 14px; border: 3px solid #000;
+    border-radius: 50%; background: rgba(0,0,0,.4); z-index: 10; }
+
+  #msg { position: fixed; top: 46%; left: 50%; transform: translate(-50%,-50%);
+    text-align: center; pointer-events: none; opacity: 0; transition: opacity .3s;
+    z-index: 20; width: 90%; }
+  #msg.show { opacity: 1; }
+  #msg h1 { font-size: 44px; color: #ff4757; text-shadow: 0 3px 12px #000; }
+  #msg p { font-size: 19px; margin-top: 8px; color: #fff; text-shadow: 0 2px 6px #000; }
+
+  #obj { position: fixed; top: 14px; left: 50%; transform: translateX(-50%);
+    background: rgba(0,0,0,.55); border-left: 4px solid #ffd23f; padding: 8px 16px;
+    border-radius: 4px; font-size: 15px; pointer-events: none; max-width: 80%;
+    text-shadow: 0 1px 2px #000; opacity: 0; transition: opacity .3s; z-index: 10; }
+  #obj.show { opacity: 1; }
+
+  #players { position: fixed; top: 14px; right: 14px; pointer-events: none; z-index: 10;
+    text-shadow: 0 1px 2px #000; font-size: 13px; line-height: 1.7; max-height: 60vh; }
+  #players b { color: #ffd23f; }
+
+  #help { position: fixed; bottom: 14px; left: 14px; font-size: 12px;
+    color: #bbb; text-shadow: 0 1px 2px #000; line-height: 1.7; pointer-events: none; z-index: 10; }
+  kbd { background: #333; border: 1px solid #555; border-bottom-width: 2px;
+    border-radius: 4px; padding: 1px 6px; color: #fff; font-size: 12px; }
+
+  #tint { position: fixed; inset: 0; pointer-events: none; z-index: 5; }
+
+  #connect { position: fixed; top: 50%; left: 50%; transform: translate(-50%,-50%);
+    background: #1e2128; border: 2px solid #555; border-radius: 12px; padding: 28px 36px;
+    text-align: center; z-index: 100; }
+  #connect h2 { font-size: 24px; margin-bottom: 6px; }
+  #connect p { color: #aaa; font-size: 14px; margin-bottom: 16px; }
+  #connect input { width: 220px; padding: 10px 14px; border-radius: 6px;
+    border: 1px solid #555; background: #111; color: #fff; font-size: 16px;
+    text-align: center; margin-bottom: 12px; outline: none; }
+  #connect button { padding: 10px 32px; background: #e84118; color: #fff;
+    border: none; border-radius: 6px; font-size: 16px; cursor: pointer; font-weight: bold; }
+  #connect button:hover { background: #ff5e3a; }
+  #status { margin-top: 12px; font-size: 13px; }
+  #status.ok { color: #6bff8f; }
+  #status.err { color: #ff4757; }
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<canvas id="tint"></canvas>
+<canvas id="mini" width="160" height="160"></canvas>
+
+<div id="hud">
+  <div class="bar"><div id="hpFill" style="width:100%"></div></div>
+  <div class="bar"><div id="arFill" style="width:0%"></div></div>
+  <div id="stars"></div>
+  <div id="cash">$0</div>
+  <div id="lvl"></div>
+</div>
+
+<div id="speedo"><div class="v" id="spVal">0</div><div class="u">MPH</div></div>
+<div id="obj"></div>
+<div id="msg"><h1 id="msgTitle"></h1><p id="msgText"></p></div>
+<div id="players"></div>
+<div id="help">
+  <kbd>WASD</kbd> drive/walk · <kbd>F</kbd> enter car · <kbd>Space</kbd> handbrake ·
+  <kbd>Mouse</kbd> aim · <kbd>Click</kbd> shoot · <kbd>1/2</kbd> weapon · <kbd>H</kbd> mission
+</div>
+
+<div id="connect">
+  <h2>🚗 Grand Theft Claude</h2>
+  <p>Multiplayer — enter your name</p>
+  <input id="nameIn" type="text" placeholder="Your name" maxlength="16" value="Player">
+  <br><button id="joinBtn">Join Game</button>
+  <div id="status"></div>
+</div>
+
+<script>
+(() => {
+  const canvas = document.getElementById('game');
+  const ctx = canvas.getContext('2d');
+  const tint = document.getElementById('tint');
+  const tctx = tint.getContext('2d');
+  const mini = document.getElementById('mini');
+  const mctx = mini.getContext('2d');
+  let W = innerWidth, H = innerHeight;
+
+  // ── Audio ──
+  let actx = null, engineOsc = null, engineGain = null, engineFilter = null;
+  function ensureAudio() {
+    if (!actx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      actx = new AC();
+    }
+    if (actx.state === 'suspended') actx.resume();
+  }
+  addEventListener('pointerdown', ensureAudio, { once: false });
+  addEventListener('keydown', ensureAudio, { once: false });
+
+  function blip(freq, dur, type = 'square', vol = 0.15) {
+    if (!actx) return;
+    const o = actx.createOscillator(), g = actx.createGain();
+    o.type = type; o.frequency.value = freq;
+    g.gain.value = vol; o.connect(g); g.connect(actx.destination);
+    o.start(); g.gain.exponentialRampToValueAtTime(0.0001, actx.currentTime + dur);
+    o.stop(actx.currentTime + dur);
+  }
+  function gunshot() {
+    if (!actx) return;
+    const b = actx.createBuffer(1, actx.sampleRate * 0.12, actx.sampleRate);
+    const d = b.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, 2);
+    const s = actx.createBufferSource(); s.buffer = b;
+    const g = actx.createGain(); g.gain.value = 0.35;
+    const f = actx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 1400;
+    s.connect(f); f.connect(g); g.connect(actx.destination); s.start();
+  }
+  function startEngine() {
+    if (engineOsc || !actx) return;
+    engineOsc = actx.createOscillator(); engineFilter = actx.createBiquadFilter();
+    engineGain = actx.createGain();
+    engineOsc.type = 'sawtooth'; engineOsc.frequency.value = 60;
+    engineFilter.type = 'lowpass'; engineFilter.frequency.value = 400;
+    engineGain.gain.value = 0;
+    engineOsc.connect(engineFilter); engineFilter.connect(engineGain);
+    engineGain.connect(actx.destination); engineOsc.start();
+  }
+  function stopEngine() { if (engineGain) engineGain.gain.value = 0; }
+
+  // ── World constants ──
+  const WORLD = 4000, BLOCK = 500, ROAD = 120;
+  const CAR_COLORS = ['#0097e6','#fbc531','#9c88ff','#4cd137','#e1b12c','#dcdde1'];
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+  let buildings = [];
+
+  // ── Local state (received from server) ──
+  let myId = null, myName = '';
+  let remotePlayers = new Map(); // id → state object
+  let traffic = [];      // cars from server
+  let cops = [];         // police from server
+  let deadPeds = [];     // dead ped positions
+  let bulletList = [];   // bullets
+  let me = null;         // local player's last state from server
+  let tick = 0;
+
+  // ── Input ──
+  const keys = {};
+  const mouse = { x: W / 2, y: H / 2, down: false };
+  addEventListener('keydown', e => {
+    if (e.code === 'KeyF' || e.code === 'Digit1' || e.code === 'Digit2' || e.code === 'KeyH') {
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        if (e.code === 'KeyF') ws.send(JSON.stringify({ t: 'f' }));
+        if (e.code === 'Digit1') ws.send(JSON.stringify({ t: 'w', w: 0 }));
+        if (e.code === 'Digit2') ws.send(JSON.stringify({ t: 'w', w: 1 }));
+        if (e.code === 'KeyH') ws.send(JSON.stringify({ t: 'm' }));
+      }
+    }
+    keys[e.code] = true;
+    if (['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].includes(e.code)) e.preventDefault();
+  });
+  addEventListener('keyup', e => keys[e.code] = false);
+  canvas.addEventListener('mousemove', e => { mouse.x = e.clientX; mouse.y = e.clientY; });
+  addEventListener('mousedown', () => mouse.down = true);
+  addEventListener('mouseup', () => mouse.down = false);
+  canvas.addEventListener('contextmenu', e => e.preventDefault());
+
+  // ── Camera ──
+  let camX = 0, camY = 0;
+  function updateCam() {
+    if (!me) return;
+    camX = clamp(me.x - W / 2, 0, WORLD - W);
+    camY = clamp(me.y - H / 2, 0, WORLD - H);
+  }
+
+  // ── WebSocket ──
+  let ws = null;
+  const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+  const wsUrl = protocol + '//' + location.host;
+
+  const $status = document.getElementById('status');
+  const $connect = document.getElementById('connect');
+  const $nameIn = document.getElementById('nameIn');
+  const $joinBtn = document.getElementById('joinBtn');
+
+  function connect(name) {
+    $status.textContent = 'Connecting...';
+    $status.className = '';
+    $joinBtn.disabled = true;
+
+    ws = new WebSocket(wsUrl);
+
+    ws.onopen = () => {
+      $status.textContent = 'Connected!';
+      $status.className = 'ok';
+      ws.send(JSON.stringify({ t: 'n', v: name }));
+      $connect.style.display = 'none';
+      if (!running) { running = true; requestAnimationFrame(renderLoop); }
+      startInputSender();
+      ensureAudio();
+    };
+
+    ws.onmessage = (e) => {
+      try {
+        const msg = JSON.parse(e.data);
+        handleMessage(msg);
+      } catch (err) { /* ignore */ }
+    };
+
+    ws.onclose = () => {
+      $status.textContent = 'Disconnected. Refresh to reconnect.';
+      $status.className = 'err';
+      $connect.style.display = 'block';
+      $joinBtn.disabled = false;
+      stopInputSender();
+      remotePlayers.clear(); traffic = []; cops = []; deadPeds = []; bulletList = [];
+    };
+
+    ws.onerror = () => {
+      $status.textContent = 'Connection error. Is the server running?';
+      $status.className = 'err';
+      $joinBtn.disabled = false;
+    };
+  }
+
+  $joinBtn.addEventListener('click', () => {
+    const name = $nameIn.value.trim() || 'Player';
+    myName = name;
+    connect(name);
+  });
+  $nameIn.addEventListener('keydown', (e) => { if (e.code === 'Enter') $joinBtn.click(); });
+
+  let inputInterval = null;
+  function startInputSender() { if (!inputInterval) inputInterval = setInterval(sendInput, 50); }
+  function stopInputSender() { if (inputInterval) { clearInterval(inputInterval); inputInterval = null; } }
+
+  function sendInput() {
+    if (!ws || ws.readyState !== WebSocket.OPEN || !me) return;
+    // Compute aim angle in world space
+    const aim = Math.atan2((mouse.y + camY) - me.y, (mouse.x + camX) - me.x);
+    ws.send(JSON.stringify({
+      t: 'i',
+      k: {
+        KeyW: !!keys.KeyW, KeyS: !!keys.KeyS, KeyA: !!keys.KeyA, KeyD: !!keys.KeyD,
+        ArrowUp: !!keys.ArrowUp, ArrowDown: !!keys.ArrowDown,
+        ArrowLeft: !!keys.ArrowLeft, ArrowRight: !!keys.ArrowRight,
+        Space: !!keys.Space,
+      },
+      m: { x: mouse.x + camX, y: mouse.y + camY, down: mouse.down, a: aim },
+      s: tick,
+    }));
+  }
+
+  function handleMessage(msg) {
+    switch (msg.t) {
+      case 'w': // welcome
+        myId = msg.id;
+        myName = msg.n;
+        buildings = msg.b; // world buildings from server
+        document.getElementById('status').textContent = 'Playing as ' + myName;
+        // Don't hide connect here — already hidden in onopen
+        break;
+      case 's': // state update
+        tick = msg.k;
+        // Parse remote players
+        remotePlayers.clear();
+        for (const rp of msg.p) {
+          if (rp.i === myId) {
+            me = rp;
+          } else {
+            remotePlayers.set(rp.i, rp);
+          }
+        }
+        // Traffic cars
+        traffic = msg.c || [];
+        // Police
+        cops = msg.o || [];
+        // Dead peds
+        deadPeds = msg.d || [];
+        // Bullets
+        bulletList = msg.l || [];
+
+        // Check for own death to play audio
+        if (me && me.d) {
+          stopEngine();
+        }
+        break;
+      case 'j': // player joined
+        if (msg.p && msg.p.i !== myId) {
+          remotePlayers.set(msg.p.i, msg.p);
+        }
+        break;
+      case 'l': // player left
+        remotePlayers.delete(msg.i);
+        break;
+      case 'f': // flash message
+        showFlash(msg.title, msg.text, 2500);
+        if (msg.title === 'MISSION PASSED') { blip(700, 0.1, 'square', 0.2); setTimeout(() => blip(1050, 0.18, 'square', 0.2), 120); }
+        if (msg.title === 'MISSION FAILED') blip(180, 0.4, 'sawtooth', 0.2);
+        break;
+      case 'e': // event
+        if (msg.e === 'kill') {
+          remotePlayers.delete(msg.d.id);
+        }
+        break;
+    }
+  }
+
+  // ── HUD ──
+  const $stars = document.getElementById('stars');
+  const $cash = document.getElementById('cash');
+  const $hp = document.getElementById('hpFill');
+  const $ar = document.getElementById('arFill');
+  const $sp = document.getElementById('spVal');
+  const $lvl = document.getElementById('lvl');
+  const $msg = document.getElementById('msg');
+  const $mt = document.getElementById('msgTitle');
+  const $mx = document.getElementById('msgText');
+  const $obj = document.getElementById('obj');
+  const $plist = document.getElementById('players');
+
+  function showFlash(title, text, ms = 1500) {
+    $mt.textContent = title; $mx.textContent = text;
+    $msg.classList.add('show'); setTimeout(() => $msg.classList.remove('show'), ms);
+  }
+  function updateHUD() {
+    if (!me) return;
+    $stars.textContent = '★'.repeat(me.g || 0) + '☆'.repeat(5 - (me.g || 0));
+    $cash.textContent = '$' + (me.v || 0);
+    $hp.style.width = clamp(me.h || 100, 0, 100) + '%';
+    $ar.style.width = clamp(me.r || 0, 0, 100) + '%';
+    $sp.textContent = me.c ? Math.round(Math.abs(me.cs || 0) * 18) : 0;
+    const wpNames = ['Fists', 'Pistol'];
+    $lvl.textContent = me.c ? '🚗 Driving' : '🔫 ' + (wpNames[me.w] || 'Fists');
+  }
+  function updatePlayerList() {
+    let html = '<b>Players online: ' + (1 + remotePlayers.size) + '</b><br>';
+    html += '<span style="color:' + (me ? me.cl : '#fff') + '">● You</span><br>';
+    for (const [id, p] of remotePlayers) {
+      const status = p.d ? '💀' : '$' + (p.v || 0);
+      html += '<span style="color:' + (p.cl || '#fff') + '">● ' + esc(p.n || 'P' + id) + ' ' + status + '</span><br>';
+    }
+    $plist.innerHTML = html;
+  }
+  function esc(s) { const d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
+
+  // ── Day/Night ──
+  let gameTime = 0;
+  function dayNight() { return Math.max(0, (Math.sin(gameTime * 0.0005 - Math.PI / 2) + 1) / 2) * 0.65; }
+
+  // ── Render ──
+  let running = false;
+  let lastFlashCheck = 0;
+
+  function renderLoop(now) {
+    if (!running) return;
+    gameTime += 16.67;
+
+    updateCam();
+    updateHUD();
+    updatePlayerList();
+
+    // Check for engine sound based on my state
+    if (me && me.c && !me.d) {
+      startEngine();
+      if (engineGain) {
+        const spd = Math.abs(me.cs || 0);
+        engineGain.gain.value = 0.05 + spd * 0.015;
+        if (engineOsc) engineOsc.frequency.value = 55 + spd * 40;
+        if (engineFilter) engineFilter.frequency.value = 300 + spd * 250;
+      }
+    } else {
+      stopEngine();
+    }
+
+    // Detect gunshots — compare bullet list
+    // (simplified: just play on local mouse down — handled by server, we trust it)
+
+    // ---- DRAW ----
+    draw(camX, camY);
+    requestAnimationFrame(renderLoop);
+  }
+
+  function draw(camX, camY) {
+    canvas.width = W; canvas.height = H;
+    tint.width = W; tint.height = H;
+
+    ctx.save();
+    ctx.translate(-camX, -camY);
+
+    // Ground
+    ctx.fillStyle = '#4b5a3f';
+    ctx.fillRect(camX, camY, W, H);
+
+    // Roads
+    ctx.fillStyle = '#33363d';
+    for (let gx = 0; gx <= WORLD; gx += BLOCK) ctx.fillRect(gx - ROAD / 2, camY, ROAD, H);
+    for (let gy = 0; gy <= WORLD; gy += BLOCK) ctx.fillRect(camX, gy - ROAD / 2, W, ROAD);
+    ctx.strokeStyle = '#f1c40f'; ctx.setLineDash([18, 22]); ctx.lineWidth = 3; ctx.beginPath();
+    for (let gx = 0; gx <= WORLD; gx += BLOCK) { ctx.moveTo(gx, camY); ctx.lineTo(gx, camY + H); }
+    for (let gy = 0; gy <= WORLD; gy += BLOCK) { ctx.moveTo(camX, gy); ctx.lineTo(camX + W, gy); }
+    ctx.stroke(); ctx.setLineDash([]);
+
+    // Buildings
+    if (buildings.length) for (const b of buildings) {
+      if (b.x > camX + W || b.x + b.w < camX || b.y > camY + H || b.y + b.h < camY) continue;
+      ctx.fillStyle = '#000'; ctx.fillRect(b.x + 4, b.y + 4, b.w, b.h);
+      ctx.fillStyle = b.c; ctx.fillRect(b.x, b.y, b.w, b.h);
+      ctx.fillStyle = 'rgba(255,255,255,.06)'; ctx.fillRect(b.x, b.y, b.w, 6);
+    }
+
+    // Dead peds (server gives x,y)
+    for (const d of deadPeds) {
+      ctx.fillStyle = 'rgba(150,30,30,.6)';
+      ctx.beginPath(); ctx.ellipse(d.x, d.y, 10, 6, 0, 0, Math.PI * 2); ctx.fill();
+    }
+
+    // Traffic cars
+    for (const c of traffic) drawCar(c.x, c.y, c.a, c.c, false, c.s > 0);
+
+    // Police
+    for (const c of cops) drawCar(c.x, c.y, c.a, '#1b1f27', true, c.s > 0);
+
+    // Bullets
+    for (const b of bulletList) {
+      ctx.strokeStyle = '#ffe86b'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(b.x, b.y); ctx.lineTo(b.x - b.v * 0.6, b.y - b.w * 0.6); ctx.stroke();
+    }
+
+    // Remote players
+    for (const [id, p] of remotePlayers) {
+      if (p.d) continue;
+      if (p.c) {
+        // In car
+        drawCar(p.cx, p.cy, p.ca, p.cl, false, false);
+        // Name tag
+        ctx.fillStyle = '#fff'; ctx.font = 'bold 11px "Segoe UI", sans-serif'; ctx.textAlign = 'center';
+        ctx.fillText(p.n, p.cx, p.cy - 22);
+      } else {
+        // On foot
+        ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.a || 0);
+        ctx.fillStyle = p.cl || '#7ab8ff'; ctx.beginPath(); ctx.arc(0, 0, 9, 0, Math.PI * 2); ctx.fill();
+        if (p.w === 1) { ctx.fillStyle = '#222'; ctx.fillRect(6, -2, 12, 4); }
+        ctx.restore();
+        ctx.fillStyle = '#fff'; ctx.font = 'bold 11px "Segoe UI", sans-serif'; ctx.textAlign = 'center';
+        ctx.fillText(p.n, p.x, p.y - 16);
+      }
+    }
+
+    // Local player
+    if (me && !me.d) {
+      if (me.c) {
+        drawCar(me.cx, me.cy, me.ca, me.cl, false, false);
+        // Green arrow above
+        ctx.fillStyle = '#6bff8f'; ctx.font = 'bold 13px "Segoe UI", sans-serif'; ctx.textAlign = 'center';
+        ctx.fillText('▼ ' + myName, me.cx, me.cy - 26);
+      } else {
+        ctx.save(); ctx.translate(me.x, me.y); ctx.rotate(me.a || 0);
+        ctx.fillStyle = me.cl || '#7ab8ff'; ctx.beginPath(); ctx.arc(0, 0, 9, 0, Math.PI * 2); ctx.fill();
+        if (me.w === 1) { ctx.fillStyle = '#222'; ctx.fillRect(6, -2, 12, 4); }
+        ctx.restore();
+        ctx.fillStyle = '#6bff8f'; ctx.font = 'bold 13px "Segoe UI", sans-serif'; ctx.textAlign = 'center';
+        ctx.fillText('▼ ' + myName, me.x, me.y - 18);
+      }
+    }
+
+    ctx.restore();
+
+    // Day-night tint
+    const dk = dayNight();
+    tctx.clearRect(0, 0, W, H);
+    if (dk > 0.02) {
+      tctx.fillStyle = `rgba(10,15,40,${dk})`; tctx.fillRect(0, 0, W, H);
+    }
+
+    // Minimap
+    drawMini(camX, camY);
+  }
+
+  function drawCar(x, y, angle, color, isPolice, sirenOn) {
+    ctx.save(); ctx.translate(x, y); ctx.rotate(Number(angle) || 0);
+    ctx.fillStyle = 'rgba(0,0,0,.4)'; ctx.fillRect(-16, -7, 36, 18);
+    ctx.fillStyle = color; ctx.fillRect(-18, -9, 36, 18);
+    ctx.fillStyle = 'rgba(180,220,255,.7)'; ctx.fillRect(14, -7, 7, 14);
+    if (isPolice) {
+      ctx.fillStyle = sirenOn ? '#ff3838' : '#3742fa';
+      ctx.fillRect(-3, -9, 6, 18);
+    }
+    ctx.restore();
+  }
+
+  function drawMini(camX, camY) {
+    const S = 160, sc = S / WORLD;
+    mctx.save();
+    mctx.beginPath(); mctx.arc(S / 2, S / 2, S / 2, 0, Math.PI * 2); mctx.clip();
+    mctx.fillStyle = '#1e2128'; mctx.fillRect(0, 0, S, S);
+    mctx.fillStyle = '#3a3f48';
+    for (let g = 0; g <= WORLD; g += BLOCK) { mctx.fillRect(g * sc - 1, 0, 2, S); mctx.fillRect(0, g * sc - 1, S, 2); }
+    // Cops
+    mctx.fillStyle = '#ff3838';
+    for (const c of cops) mctx.fillRect(c.x * sc - 1, c.y * sc - 1, 3, 3);
+    // Remote players
+    mctx.fillStyle = '#fff';
+    for (const [id, p] of remotePlayers) mctx.fillRect(p.x * sc - 1, p.y * sc - 1, 3, 3);
+    // Me
+    if (me) { mctx.fillStyle = '#6bff8f'; mctx.fillRect(me.x * sc - 2, me.y * sc - 2, 4, 4); }
+    // View rect
+    mctx.strokeStyle = 'rgba(255,255,255,.35)'; mctx.strokeRect(camX * sc, camY * sc, W * sc, H * sc);
+    mctx.restore();
+  }
+
+  // ── Resize ──
+  addEventListener('resize', () => { W = innerWidth; H = innerHeight; });
+})();
+</script>
+</body>
+</html>
